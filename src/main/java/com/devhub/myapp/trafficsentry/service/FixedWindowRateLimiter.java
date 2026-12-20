@@ -1,6 +1,7 @@
 package com.devhub.myapp.trafficsentry.service;
 
 import org.springframework.stereotype.Service;
+
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -8,38 +9,62 @@ import java.util.concurrent.ConcurrentMap;
 public class FixedWindowRateLimiter {
 
     private static final int MAX_REQUESTS_PER_WINDOW = 5;
-    private static final long WINDOW_DURATION_MS = 60_000;
+    private static final long WINDOW_DURATION_NANOS = 60_000_000_000L;
 
     private final ConcurrentMap<String, WindowData> requestCounts =
             new ConcurrentHashMap<>();
 
-    private static class WindowData {
-        int requestCount;
-        long windowStartTime;
+    private record WindowData(
+            int requestCount,
+            long windowStartTime
+    ) {}
 
-        WindowData(long windowStartTime) {
-            this.requestCount = 0;
-            this.windowStartTime = windowStartTime;
-        }
-    }
+    public record RateLimitDecision(
+            boolean allowed,
+            int limit,
+            int remaining,
+            long retryAfterSeconds
+    ) {}
 
-    public boolean isAllowed(String clientIp) {
+    public RateLimitDecision checkRequest(String clientIp) {
 
-        long currentTime = System.currentTimeMillis();
+        long currentTime = System.nanoTime();
 
         WindowData window = requestCounts.compute(clientIp, (ip, data) -> {
 
             if (data == null ||
-                currentTime - data.windowStartTime >= WINDOW_DURATION_MS) {
+                    currentTime - data.windowStartTime() >= WINDOW_DURATION_NANOS) {
 
-                data = new WindowData(currentTime);
+                return new WindowData(1, currentTime);
             }
 
-            data.requestCount++;
-
-            return data;
+            return new WindowData(
+                    data.requestCount() + 1,
+                    data.windowStartTime()
+            );
         });
 
-        return window.requestCount <= MAX_REQUESTS_PER_WINDOW;
+        long elapsed = currentTime - window.windowStartTime();
+
+        long remainingNanos = Math.max(
+                0,
+                WINDOW_DURATION_NANOS - elapsed
+        );
+
+        long retryAfter = (remainingNanos + 999_999_999L) / 1_000_000_000L;
+
+        int remaining = Math.max(
+                0,
+                MAX_REQUESTS_PER_WINDOW - window.requestCount()
+        );
+
+        boolean allowed = window.requestCount() <= MAX_REQUESTS_PER_WINDOW;
+
+        return new RateLimitDecision(
+                allowed,
+                MAX_REQUESTS_PER_WINDOW,
+                remaining,
+                retryAfter
+        );
     }
 }

@@ -7,7 +7,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.ServletException;
-
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -40,18 +39,35 @@ public class RequestLoggingFilter implements Filter {
 
         System.out.println("Incoming request from " + address + ": " + method + " " + uri);
 
-        boolean allowed = rateLimiter.isAllowed(address);
+        FixedWindowRateLimiter.RateLimitDecision decision =
+                rateLimiter.checkRequest(address);
 
-        if (!allowed) {
+        // Rate limit headers
+        httpResponse.setHeader(
+                "X-RateLimit-Limit",
+                String.valueOf(decision.limit())
+        );
+
+        httpResponse.setHeader(
+                "X-RateLimit-Remaining",
+                String.valueOf(decision.remaining())
+        );
+
+        if (!decision.allowed()) {
 
             System.out.println("REQUEST REJECTED: Rate limit exceeded!");
+
+            httpResponse.setHeader(
+                    "Retry-After",
+                    String.valueOf(decision.retryAfterSeconds())
+            );
 
             httpResponse.setStatus(429);
             httpResponse.setContentType("application/json");
             httpResponse.setCharacterEncoding("UTF-8");
 
             httpResponse.getWriter().write(
-                "{\"status\":429,\"message\":\"Too many requests. Please try again later.\"}"
+                    "{\"status\":429,\"message\":\"Too many requests. Please try again later.\"}"
             );
 
             return;

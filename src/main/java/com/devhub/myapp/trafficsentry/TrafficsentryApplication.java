@@ -8,7 +8,7 @@ public class TrafficsentryApplication {
 
 	public static void main(String[] args) {
 		ApplicationContext context = SpringApplication.run(TrafficsentryApplication.class, args);
-		;
+		
 	}
 
 }
