@@ -1,0 +1,64 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: trafficsentry-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - trafficsentry-network
+
+  app1:
+    build: .
+    container_name: trafficsentry-app1
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RATE_LIMIT_MAX_REQUESTS: 5
+      RATE_LIMIT_WINDOW_SECONDS: 60
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - trafficsentry-network
+
+  app2:
+    build: .
+    container_name: trafficsentry-app2
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RATE_LIMIT_MAX_REQUESTS: 5
+      RATE_LIMIT_WINDOW_SECONDS: 60
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - trafficsentry-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: trafficsentry-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app1
+      - app2
+    networks:
+      - trafficsentry-network
+
+volumes:
+  redis_data:
+
+networks:
+  trafficsentry-network:
+    driver: bridge
